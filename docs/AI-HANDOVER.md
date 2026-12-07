@@ -49,7 +49,7 @@ Web:
 ```
 cd "Rave Player"
 .venv/bin/python -m pytest test -q
-./scripts/deploy.sh        # needs env; one deployer at a time
+./scripts/deploy.sh        # needs env; ships HEAD, refuses a dirty tree
 ```
 Kodi:
 ```

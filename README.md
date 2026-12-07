@@ -249,13 +249,21 @@ key; nothing about the server is baked into the repo):
 ```sh
 HOST=user@server SSH_KEY=/path/to/private/key ./scripts/deploy.sh
 # optional: ALLOW_PRIVATE=1 MAX_STREAMS=8 ./scripts/deploy.sh
+# optional: pull the CI-built image instead of building on the host
+IMAGE_REF=ghcr.io/tcz009/raveplayer-web:v1.6.81 ./scripts/deploy.sh
 ```
 
-`deploy.sh` reads `VERSION`, builds `raveplayer-web:<version>` and also tags
-it `raveplayer-web:latest`, and records `org.opencontainers.image.version`
+`deploy.sh` reads `VERSION` from `HEAD` and builds the payload with
+`git archive HEAD`, so it ships committed files only (normalised modes, no
+`.scratch/`, nested checkouts, `data/` or `.env`). It refuses a dirty working
+tree, then builds `raveplayer-web:<version>` and also tags it
+`raveplayer-web:latest`, and records `org.opencontainers.image.version`
 plus `org.opencontainers.image.revision` (the checked-out git short sha) as
 image labels, so a deployed box can be traced to a commit. It preserves
-`/data`, fixes its ownership and polls `/healthz` for 20 s.
+`/data`, fixes its ownership and polls `/healthz` for 20 s. The CI workflow
+publishes tag images to GHCR; set `IMAGE_REF` to a tag or `@sha256:` digest to
+skip the host build (the package is private by default, so either make it public
+or `docker login ghcr.io` on the host with a read:packages token).
 
 ### Release note (current: 1.6.80)
 
@@ -500,10 +508,10 @@ build-time tool only; it is not in `requirements.txt`).
 
 ## Tests
 
-### Offline suite (1057 cases)
+### Offline suite (1060 cases)
 
-The offline suite is 1057 cases (1043 at 1.6.80; the 14 new warm-feed cases are
-from this branch), all providers mocked, and uses the Flask test client.
+The offline suite is 1060 cases (1043 at 1.6.80; 14 warm-feed cases from 1.6.81;
+3 deploy-context cases), all providers mocked, and uses the Flask test client.
 `pytest` is a test-only dependency:
 
 ```sh

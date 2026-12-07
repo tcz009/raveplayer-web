@@ -6,8 +6,10 @@ HOST=root@192.168.1.179 SSH_KEY=.../omv_key ./scripts/deploy.sh
 ```
 Needs env: SECRET_KEY, RAVEWEB_PASSWORD_HASH, RAVEWEB_FRIENDS_PASSWORD_HASH,
 RAVEWEB_WIDGET_TOKEN, RAVEWEB_ENV=production. Host copy: /root/raveplayer-web.env (0600 root).
-The script builds before stopping, starts the new container aside, health-checks and promotes;
-rollback container is kept.
+It ships `git archive HEAD`: commit before deploying, because a dirty tree is refused.
+`.scratch/`, `east-london-live/`, `data/` and `.env` therefore cannot enter the build context
+(they used to ride along in a working-tree tar). The script builds before stopping, starts the
+new container aside, health-checks and promotes; the rollback container is kept.
 
 ### Env files are parsed literally — never `source`/`eval`
 Password hashes contain `$` (bcrypt/scrypt records). `source env`, `. env`, or

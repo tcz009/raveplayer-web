@@ -7,3 +7,9 @@ data/
 # benchmark output from scripts/bench_api.py / bench_ui.py
 bench-api.json
 bench-ui.json
+
+# Local working material and the separate East London Live checkout: never
+# part of the web build or the repo. deploy.sh ships `git archive HEAD`, so
+# these cannot reach the image either.
+.scratch/
+east-london-live/

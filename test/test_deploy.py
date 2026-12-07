@@ -9,6 +9,7 @@ import pytest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SCRIPT = os.path.join(ROOT, "scripts", "deploy.sh")
+CONTEXT = os.path.join(ROOT, "scripts", "check-deploy-context.sh")
 
 
 def _script():
@@ -27,7 +28,7 @@ def test_deploy_script_parses_with_posix_sh():
 def test_deploy_script_pins_the_image_to_version_and_labels_it():
     script = _script()
     for marker in (
-        'VERSION="$(cat VERSION',                       # version comes from the repo
+        'VERSION="$(git show HEAD:VERSION',             # version comes from HEAD
         'IMAGE="raveplayer-web:$VERSION"',              # pinned image tag
         'LATEST_IMAGE="raveplayer-web:latest"',         # moving tag too
         'org.opencontainers.image.version=$VERSION',    # OCI labels
@@ -75,6 +76,51 @@ def test_deploy_script_keeps_secrets_off_the_docker_command_line():
     assert '"${SOUNDCLOUD_CLIENT_ID:-}"' in script
     assert '"\\${SOUNDCLOUD_CLIENT_ID' not in script
 
+def test_deploy_ships_committed_archive_not_the_working_tree():
+    """The payload must be HEAD, not the folder: no .scratch, no nested repo."""
+    script = _script()
+    assert "check-deploy-context.sh" in script
+    assert 'check-deploy-context.sh "$TARBALL"' in script
+    assert "tar czf /tmp/raveplayer-web.tgz" not in script
+    assert "--exclude='.venv'" not in script
+    context = open(CONTEXT, encoding="utf-8").read()
+    for marker in (
+        "git archive --format=tar HEAD",
+        "refusing to deploy",
+        ".scratch",
+        "east-london-live",
+        "data",
+        ".env",
+        "node_modules",
+    ):
+        assert marker in context, "check-deploy-context.sh is missing %r" % marker
+
+
+def test_deploy_context_archive_is_tracked_only_and_complete(tmp_path):
+    """Build the real payload and assert it is small, complete and local-only-free."""
+    sh = shutil.which("sh")
+    if not sh:
+        pytest.skip("sh is not installed")
+    out = tmp_path / "payload.tgz"
+    env = dict(os.environ)
+    env["ALLOW_DIRTY"] = "1"  # the working tree is dirty while the suite runs
+    result = subprocess.run([sh, CONTEXT, str(out)], cwd=ROOT, env=env,
+                            capture_output=True, text=True, timeout=90)
+    assert result.returncode == 0, result.stderr
+    assert out.exists()
+    # A working-tree tar was ~206 MB in this workspace; HEAD is ~9 MB.
+    assert out.stat().st_size < 20 * 1024 * 1024, "payload is too large"
+    names = subprocess.check_output(["tar", "tzf", str(out)], text=True).splitlines()
+    for required in ("app.py", "VERSION", "Dockerfile", "static/app.js"):
+        assert required in names, "payload is missing %s" % required
+    forbidden = (".scratch/", "east-london-live/", "data/", ".data/",
+                 "node_modules/", ".git/")
+    for name in names:
+        assert not name.startswith(forbidden), "payload contains %s" % name
+        assert not name.rsplit("/", 1)[-1].startswith("._"), (
+            "payload contains an AppleDouble file: %s" % name)
+
+
 # --------------------------------------------------------------------------- functional rollback (W3)
 
 
@@ -94,7 +140,7 @@ def _stub(path, body):
     return path
 
 
-def _run_remote(tmp_path, run_exit=0, health_exit=0, build_exit=0, old_container=True):
+def _run_remote(tmp_path, run_exit=0, health_exit=0, build_exit=0, old_container=True, image_ref=""):
     """Run the extracted remote script with stubbed docker/curl/tar/chown/seq."""
     import textwrap
 
@@ -164,6 +210,7 @@ def _run_remote(tmp_path, run_exit=0, health_exit=0, build_exit=0, old_container
         "ALLOW_PRIVATE": "0",
         "MAX_STREAMS": "6",
         "SOUNDCLOUD_CLIENT_ID": "secret-e2e-id",
+        "IMAGE_REF": image_ref,
     })
     env_file = "/tmp/raveplayer-web.env"
     auth_env_file = "/tmp/raveplayer-web-auth.env"
@@ -224,6 +271,17 @@ def test_remote_script_promotes_the_new_container_when_healthy(tmp_path):
     assert not any(call.startswith("start raveplayer-web") for call in calls), calls
     assert env_left is False
     assert not (tmp_path / "deploy.data-backup").exists(), "backup kept after success"
+
+
+def test_remote_script_can_pull_a_ci_image_instead_of_building(tmp_path):
+    """CI-built images: pull and retag, never compile the payload on the NAS."""
+    ref = "ghcr.io/tcz009/raveplayer-web:v1.6.81"
+    result, calls, env_left = _run_remote(tmp_path, image_ref=ref)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert any(call == "pull " + ref for call in calls), calls
+    assert not any(call.startswith("build ") for call in calls), calls
+    assert any(call.startswith("tag ") and ref in call for call in calls), calls
+    assert env_left is False
 
 
 def test_remote_script_does_not_stop_the_old_container_when_the_build_fails(tmp_path):

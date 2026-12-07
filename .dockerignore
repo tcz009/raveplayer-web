@@ -10,3 +10,15 @@ docs
 requirements-browser.txt
 AGENTS.md
 rave-player-space
+
+# Local-only working material. The deploy now ships `git archive HEAD`, so
+# these should never be in a build context at all; keep them here as a second
+# line of defence for a plain `docker build` from this workspace.
+.scratch
+east-london-live
+.verify
+.data
+node_modules
+.env
+.env.*
+._*
