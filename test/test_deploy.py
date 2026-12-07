@@ -159,7 +159,9 @@ def _run_remote(tmp_path, run_exit=0, health_exit=0, build_exit=0, old_container
             for arg in "$@"; do
               if [ "$prev" = "--env-file" ]; then
                 if [ -f "$arg" ]; then
-                  perms=$(stat -f '%Lp' "$arg" 2>/dev/null || stat -c '%a' "$arg" 2>/dev/null)
+                  # GNU stat first, then BSD: on Linux `stat -f` means "filesystem"
+                  # and succeeds with the wrong output, so it cannot be the first try.
+                  perms=$(stat -c '%a' "$arg" 2>/dev/null || stat -f '%Lp' "$arg" 2>/dev/null)
                   content=$(tr '\n' '|' < "$arg")
                   echo "envfile $perms $content" >> "@LOG@"
                 else
